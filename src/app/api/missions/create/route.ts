@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server';export const maxDuration = 60;
+import { NextResponse } from 'next/server';
 import { createServerSupabase } from '@/lib/supabase/server';
 import { createAdminSupabase } from '@/lib/supabase/admin';
 import { generate30DayPlan } from '@/lib/gemini';
