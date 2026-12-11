@@ -84,16 +84,6 @@ export async function POST(request: Request) {
       throw new Error(postsErr?.message || 'Could not save 30-day posts.');
     }
 
-   // 4. Pre-render Day 1's watermark-free 1080x1080 image immediately so user sees instant VIP preview
-  try {
-    const day1 = insertedPosts[0];
-    if (day1) {
-      const { imageUrl } = await ensurePostImageUploaded(day1);
-      day1.image_url = imageUrl;
-    }
-  } catch (imgErr) {
-    console.error('Day 1 pre-render skipped (will render on demand):', imgErr);
-  }
     return NextResponse.json({
       mission,
       posts: insertedPosts,
