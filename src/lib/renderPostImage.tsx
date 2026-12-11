@@ -1,6 +1,5 @@
 import React from 'react';
 import { ImageResponse } from 'next/og';
-import { generateCleanBackgroundDataUri } from './gemini';
 
 export interface RenderPostInput {
   headline: string;
@@ -12,22 +11,13 @@ export interface RenderPostInput {
   visualPrompt: string;
 }
 
-// Optional: Agar har post par fixed brand naam lagana ho to yahan likh dein (warna khali chhor dein — niche ke hisab se auto-adapt hoga)
-const CUSTOM_BRAND_NAME = '';
-const CUSTOM_BRAND_TAGLINE = '';
+const GEMINI_HOST = 'generativelanguage.googleapis.com';
 
-type NicheType = 'ecommerce' | 'creator' | 'education' | 'lifestyle';
+type NicheType = 'freefire' | 'gaming' | 'ecommerce' | 'creator' | 'education' | 'lifestyle';
 
-interface NicheTheme {
-  niche: NicheType;
-  isLightSplit: boolean;
-  defaultBrand: string;
-  defaultTagline: string;
-  accent: string;
-  accentDark: string;
-  surfaceBg: string;
-  photoDirection: string;
-  highlights: [string, string, string];
+interface RawGeneratedImage {
+  data: string;
+  mimeType: string;
 }
 
 function box(
@@ -37,222 +27,357 @@ function box(
   return React.createElement('div', { style }, ...children);
 }
 
-function keyedBox(
-  key: string | number,
-  style: React.CSSProperties,
-  ...children: React.ReactNode[]
-): React.ReactElement {
-  return React.createElement('div', { key, style }, ...children);
-}
-
-function textSpan(
-  style: React.CSSProperties,
-  content: string
-): React.ReactElement {
-  return React.createElement('span', { style }, content);
+function parseBrandAndScene(rawVisualPrompt: string): {
+  brandName: string;
+  cleanScene: string;
+} {
+  const match = rawVisualPrompt.match(/^\[BRAND:\s*([^\]]+)\]\s*/i);
+  if (match?.[1]) {
+    return {
+      brandName: match[1].trim(),
+      cleanScene: rawVisualPrompt.replace(/^\[BRAND:\s*[^\]]+\]\s*/i, '').trim(),
+    };
+  }
+  return {
+    brandName: '',
+    cleanScene: rawVisualPrompt.trim(),
+  };
 }
 
 function detectNiche(text: string): NicheType {
   const t = text.toLowerCase();
+
   if (
-    /(amazon|shopify|ecom|ppc|store|agency|sales|marketing|business|brand|roi|acos|sourcing|ads|funnel|checkout|dropship|client|product launch|conversion|woocommerce)/.test(
+    /\b(free\s*fire|freefire|ff|booyah|garena|alok|chrono|k\s*character|red\s*dot|one\s*tap|onetap|custom\s*hud|dpi)\b/i.test(
+      t
+    ) ||
+    (/\b(headshot|headshots)\b/i.test(t) && /\b(sensitivity|aim|settings|mobile|game)\b/i.test(t))
+  ) {
+    return 'freefire';
+  }
+
+  if (
+    /\b(gaming|gamer|esports|pubg|bgmi|cod|valorant|gta|fortnite|roblox|minecraft|headshot|headshots|sensitivity|clutch|rank\s*push|squad|sniper|fps|battle\s*royale|gameplay|pro\s*player|streamer|crosshair|recoil)\b/i.test(
+      t
+    )
+  ) {
+    return 'gaming';
+  }
+
+  if (
+    /\b(amazon|shopify|ecom|ecommerce|ppc|store|agency|sales|marketing|business|brand|roi|acos|sourcing|ads|ad\s*spend|funnel|checkout|dropship|client|product\s*launch|conversion|woocommerce|ecomife|walmart|ebay|wholesale|private\s*label)\b/i.test(
       t
     )
   ) {
     return 'ecommerce';
   }
+
   if (
-    /(youtube|yt |automation|video|ai |tech|saas|software|crypto|finance|trading|reel|tiktok|shorts|viral|faceless|channel|script|workflow|app|coding)/.test(
+    /\b(youtube|yt|automation|faceless|video|ai|tech|saas|software|crypto|finance|trading|reels|tiktok|shorts|viral|channel|script|workflow|app|coding)\b/i.test(
       t
     )
   ) {
     return 'creator';
   }
+
   if (
-    /(educat|study|learn|student|course|exam|school|skill|career|book|science|history|psycholog|etholog|brain|mindset|habit|productivity|teacher)/.test(
+    /\b(education|educational|study|learn|student|course|exam|school|skill|career|book|science|history|psychology|ethology|brain|mindset|habit|productivity|teacher)\b/i.test(
       t
     )
   ) {
     return 'education';
   }
+
   return 'lifestyle';
 }
 
-function getNicheTheme(input: RenderPostInput): NicheTheme {
-  const combined = `${input.headline} ${input.subtext} ${input.angle} ${input.visualPrompt}`;
-  const niche = detectNiche(combined);
-  const validAccent = /^#[0-9A-Fa-f]{6}$/.test(input.accentHex) ? input.accentHex : '';
+function sanitizeVisualScene(text: string): string {
+  return text
+    .replace(/\bheadshots?\b/gi, 'precision esports aim highlights')
+    .replace(/\bkills?\b/gi, 'pro eliminations')
+    .replace(/\bshooting\b/gi, 'tactical aiming')
+    .replace(/\bshoot\b/gi, 'aim')
+    .replace(/\bguns?\b/gi, 'futuristic cyber esports gear')
+    .replace(/\bblood\b/gi, 'glowing neon sparks')
+    .replace(/\bviolent|violence|gore|death|dead\b/gi, 'intense esports action');
+}
 
-  if (niche === 'ecommerce') {
-    return {
-      niche,
-      isLightSplit: true,
-      defaultBrand: 'GROWTH AGENCY',
-      defaultTagline: 'Your Partner in Ecommerce Scaling',
-      accent: validAccent || '#15803D',
-      accentDark: '#052E16',
-      surfaceBg: '#F8FAFC',
-      photoDirection:
-        'Bright high-end commercial agency photography, modern executive office desk with laptop analytics dashboard and neat studio decor positioned on the RIGHT side of frame, clean uncluttered light studio space on the LEFT side, crisp natural daylight, ultra-sharp commercial look',
-      highlights: [
-        'Data-Backed Strategy',
-        'Conversion & ROI Focus',
-        'Scalable Growth System',
-      ],
-    };
+function getAgencyLayoutDirection(template: string): string {
+  if (template === 'frame') {
+    return 'LAYOUT STYLE: High-converting bright commercial split-poster (like a top-tier Amazon/Shopify agency ad) — crisp clean studio backdrop on the left holding bold colored headline ribbon + 3 sleek minimal icon-style key points, and a sharp photorealistic business specialist / modern laptop analytics visual on the right, anchored by a bold solid dark-emerald or navy brand footer strip at the bottom.';
+  }
+  if (template === 'minimal') {
+    return 'LAYOUT STYLE: Ultra-luxury dark obsidian & emerald/gold Fortune-500 agency campaign poster — dramatic studio-lit 3D revenue chart / sleek commercial product visual in center-right, razor-sharp bold Swiss typography with glowing accent highlight bar, clean executive spacing, subtle branded footer signature.';
+  }
+  if (template === 'quote') {
+    return 'LAYOUT STYLE: Authoritative corporate editorial poster — photorealistic high-end office/studio scene with cinematic depth of field and refined gradient overlay, bold statement headline in center-left with vibrant colored highlight strip, crisp supporting line, and sleek agency brand mark.';
+  }
+  return 'LAYOUT STYLE: Flagship ECOMIFE-style professional digital agency ad poster — photorealistic bright modern agency hero photography (confident e-commerce strategist with laptop, rising sales metrics & clean studio props), bold two-tone agency headline inside a vibrant solid colored ribbon banner, ultra-clean visual hierarchy, and a solid branded footer bar across the bottom.';
+}
+
+function buildVipPosterPrompt(
+  input: RenderPostInput,
+  niche: NicheType,
+  brandName: string,
+  cleanSceneRaw: string,
+  safeRetry: boolean
+): string {
+  const cleanHeadline = input.headline.trim().slice(0, 62);
+  const cleanSubtext = input.subtext.trim().slice(0, 88);
+  const cleanScene = sanitizeVisualScene(cleanSceneRaw || input.angle);
+  const upperBrand = brandName ? brandName.toUpperCase() : '';
+
+  const brandBlock = upperBrand
+    ? `EXACT BRANDING (MANDATORY):
+- Create a sleek, modern minimalist graphic logo icon paired with the EXACT company name "${upperBrand}" neatly positioned in the top-left corner (inside the safe zone).
+- Include a clean, professional branded agency signature/footer bar at the bottom featuring "${upperBrand}".
+- Spell "${upperBrand}" with 100% letter-for-letter accuracy. Do NOT invent fake phone numbers, fake websites, or random placeholder text.`
+    : `BRANDING: Keep the design clean and authoritative without inventing any random fake company names, fake URLs, or placeholder contact info.`;
+
+  const safeZoneRule =
+    'CRITICAL COMPOSITION & QUALITY RULES: Square 1:1 social media poster designed by a senior $5,000/month creative director. Keep ALL text, logos, emblems, and faces strictly inside the central 82% safe zone with clean visual margin around all 4 outer edges. Zero stock watermarks, zero gibberish/misspelled words, zero amateur flat HTML box look — every element must look like a real Adobe Photoshop / Behance flagship agency ad.';
+
+  // If user explicitly provided a company/agency brand name and niche is ecommerce/creator/education, treat it as a flagship Agency Branded Poster
+  if (niche === 'ecommerce' || (upperBrand && niche !== 'freefire' && niche !== 'gaming')) {
+    const layoutDir = getAgencyLayoutDirection(input.template || 'editorial');
+    return `Design an ULTRA-VIP, Real Agency-Level Commercial Social Media Ad Poster.
+${layoutDir}
+${brandBlock}
+VISUAL SCENE: ${cleanScene}. Photorealistic 8K commercial photography / high-end 3D commercial art direction, rich studio lighting, crisp depth, authentic human or executive workspace energy — NOT a generic template.
+TYPOGRAPHY:
+- Main Headline (bold, punchy, crystal clear, exact spelling): "${cleanHeadline.toUpperCase()}"
+- Supporting Subtitle (clean, sharp, readable): "${cleanSubtext}"
+- Use refined agency color harmony (crisp emerald green, deep navy, gold, or electric blue accents) with razor-sharp contrast and balanced whitespace.
+${safeZoneRule}`;
+  }
+
+  if (niche === 'freefire') {
+    const headlineText = safeRetry ? 'PRO AIM & SENSITIVITY' : cleanHeadline.toUpperCase();
+    const emblemText = upperBrand ? `"${upperBrand}" + fiery "FF"` : 'fiery gold-and-orange "FF"';
+    return `Design an ULTRA-VIP, AAA Esports Gaming Social Media Poster in iconic Free Fire battle-royale tournament style.
+VISUALS: Dynamic, ultra-detailed stylized 3D battle-royale game characters in badass futuristic tactical streetwear and neon-lit esports outfits standing in a heroic action pose. Dramatic fiery orange, electric gold, and cyan rim lighting, glowing neon HUD targeting reticle effects, cinematic smoke, sparks, and rich dark stadium atmosphere.
+LOGO & BADGE: Include a sleek metallic ${emblemText} esports emblem badge neatly placed in the upper-left inside the safe zone.
+TYPOGRAPHY: Bold, sharp 3D metallic esports headline text at the bottom-center reading exactly: "${headlineText}" with a glowing accent bar and smaller crisp subtitle reading: "${cleanSubtext}".
+STYLE: Official AAA gaming promotional key art, Unreal Engine 5 cinematic render, tournament poster quality, high contrast. ${safeZoneRule}`;
+  }
+
+  if (niche === 'gaming') {
+    const headlineText = safeRetry ? 'LEVEL UP YOUR GAME' : cleanHeadline.toUpperCase();
+    return `Design an ULTRA-VIP, AAA Esports & Gaming Social Media Poster about: ${cleanScene}.
+VISUALS: Ultra-detailed stylized 3D pro gaming characters and epic cinematic gaming environment matching the topic, vibrant neon cyan, electric gold, and obsidian dark contrast, dramatic volumetric lighting, glowing HUD energy particles, championship esports aesthetic.
+${brandBlock}
+TYPOGRAPHY: Bold 3D esports poster typography cleanly integrated at the bottom reading exactly: "${headlineText}" with crisp subtitle: "${cleanSubtext}".
+STYLE: Official AAA video game promotional poster, Unreal Engine 5 hyper-detailed render, breathtaking VIP lighting. ${safeZoneRule}`;
   }
 
   if (niche === 'creator') {
-    return {
-      niche,
-      isLightSplit: false,
-      defaultBrand: 'CREATOR STUDIO',
-      defaultTagline: 'Smart Automation & Digital Growth',
-      accent: validAccent || '#F59E0B',
-      accentDark: '#09090B',
-      surfaceBg: '#09090B',
-      photoDirection:
-        'Cinematic dark luxury creator studio photography, sleek modern desk setup with subtle moody rim lighting and high-tech production vibe positioned on the RIGHT side, clean dark negative space on the LEFT side, dramatic 8k commercial photography',
-      highlights: [
-        'High-Retention Hook',
-        'Repeatable AI Workflow',
-        'Built For Scale',
-      ],
-    };
+    return `Design an ULTRA-VIP, High-CTR YouTube Automation & AI Creator Agency Poster.
+SCENE: ${cleanScene}. Cinematic dark obsidian & brushed gold luxury creator studio aesthetic, sleek futuristic 3D glowing play button / viral analytics wave / AI holographic workspace visuals, dramatic rim lighting and cinema depth of field.
+${brandBlock}
+TYPOGRAPHY: Bold, punchy creator-authority headline cleanly integrated reading exactly: "${cleanHeadline.toUpperCase()}" with a sleek accent glow and crisp supporting line: "${cleanSubtext}".
+STYLE: Elite tech & creator brand campaign poster, 8K cinema lighting, Behance award-winning aesthetic. ${safeZoneRule}`;
   }
 
   if (niche === 'education') {
-    return {
-      niche,
-      isLightSplit: true,
-      defaultBrand: 'DAILY INSIGHTS',
-      defaultTagline: 'Learn Smarter. Grow Faster.',
-      accent: validAccent || '#0284C7',
-      accentDark: '#0C4A6E',
-      surfaceBg: '#F8FAFC',
-      photoDirection:
-        'Clean modern editorial magazine photography, bright airy workspace or subject positioned neatly on the RIGHT side of the frame, soft natural daylight, uncluttered bright background on the LEFT side, crisp commercial quality',
-      highlights: [
-        'Clear Core Concept',
-        'Actionable Takeaway',
-        'Real-World Application',
-      ],
-    };
+    return `Design an ULTRA-VIP, Modern Editorial & Educational Magazine Cover Social Media Poster.
+SCENE: ${cleanScene}. Breathtaking crisp studio/editorial photography or refined 3D visual metaphor representing the topic, rich depth of field, clean modern aesthetic with refined color grading.
+${brandBlock}
+TYPOGRAPHY: Bold, razor-sharp editorial headline cleanly integrated reading exactly: "${cleanHeadline.toUpperCase()}" with clean subtitle: "${cleanSubtext}".
+STYLE: High-end Harvard Business Review / modern luxury magazine poster design, clean hierarchy, zero clutter. ${safeZoneRule}`;
   }
 
-  return {
-    niche,
-    isLightSplit: false,
-    defaultBrand: 'FEATURED STORY',
-    defaultTagline: 'Fresh Daily Perspectives',
-    accent: validAccent || '#10B981',
-    accentDark: '#09090B',
-    surfaceBg: '#09090B',
-    photoDirection:
-      'Vibrant photorealistic modern magazine editorial photography, expressive crisp main subject framed cleanly with natural depth of field, rich lighting, ultra-clean composition',
-    highlights: [
-      'Fresh Perspective',
-      'Engaging Story',
-      'Shareable Insight',
-    ],
-  };
+  return `Design an ULTRA-VIP, Viral Magazine-Grade Social Media Poster.
+SCENE: ${cleanScene}. Breathtaking, hyper-realistic 8K editorial photography of the main subject with dramatic cinematic lighting, expressive emotion, vivid natural color grading, shallow depth of field.
+${brandBlock}
+TYPOGRAPHY: Clean, bold modern magazine-style headline seamlessly integrated with a subtle cinematic backdrop reading exactly: "${cleanHeadline.toUpperCase()}" and crisp subtitle: "${cleanSubtext}".
+STYLE: National Geographic / award-winning viral editorial poster quality, ultra-sharp and scroll-stopping. ${safeZoneRule}`;
 }
 
-function splitHeadline(headline: string, fallbackTop: string): { top: string; banner: string } {
-  const words = headline.trim().split(/\s+/).filter(Boolean);
-  if (words.length <= 1) {
-    return {
-      top: fallbackTop.slice(0, 22).toUpperCase(),
-      banner: (headline || 'DAILY INSIGHT').toUpperCase(),
-    };
-  }
-  if (words.length <= 3) {
-    return {
-      top: words[0].toUpperCase(),
-      banner: words.slice(1).join(' ').toUpperCase(),
-    };
-  }
-  const splitIdx = Math.ceil(words.length / 2) - 1;
-  const safeIdx = Math.max(1, Math.min(2, splitIdx));
-  return {
-    top: words.slice(0, safeIdx).join(' ').toUpperCase(),
-    banner: words.slice(safeIdx).join(' ').toUpperCase(),
-  };
-}
-
-function buildSmartBullets(input: RenderPostInput, theme: NicheTheme): string[] {
-  const cleanAngle = input.angle.replace(/^Day\s*\d+\s*[:-]?\s*/i, '').trim();
-  const subParts = input.subtext
-    .split(/[,|;]+/)
-    .map((s) => s.trim())
-    .filter((s) => s.length >= 6 && s.length <= 42);
-
-  const merged = [
-    cleanAngle.length >= 4 ? cleanAngle.slice(0, 34) : theme.highlights[0],
-    subParts[0] || theme.highlights[1],
-    subParts[1] || theme.highlights[2],
+async function discoverBestImageModels(apiKey: string): Promise<string[]> {
+  const fallbackModels = [
+    'gemini-3.1-flash-image',
+    'gemini-3.1-flash-image-preview',
+    'gemini-3.1-flash-lite-image',
   ];
 
-  return Array.from(new Set(merged)).slice(0, 3);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 4500);
+
+  try {
+    const url = `https://${GEMINI_HOST}/v1beta/models?key=${encodeURIComponent(apiKey)}`;
+    const res = await fetch(url, { signal: controller.signal });
+    if (!res.ok) return fallbackModels;
+
+    const data = (await res.json()) as {
+      models?: Array<{ name?: string; supportedGenerationMethods?: string[] }>;
+    };
+
+    const imageModels = (data.models || [])
+      .filter((m) => m.name && m.supportedGenerationMethods?.includes('generateContent'))
+      .map((m) => String(m.name).replace(/^models\//, ''))
+      .filter((name) => /(gemini.*image|nano-banana)/i.test(name));
+
+    if (imageModels.length === 0) return fallbackModels;
+
+    // Prioritize highest quality image models first (nano-banana / pro / full flash-image before lite)
+    const score = (name: string): number => {
+      let s = 0;
+      if (/nano-banana-3|pro-image/i.test(name)) s += 100;
+      else if (/nano-banana/i.test(name)) s += 80;
+      else if (/flash-image/i.test(name) && !/lite/i.test(name)) s += 60;
+      else if (/lite/i.test(name)) s += 20;
+      if (!/preview/i.test(name)) s += 10;
+      return s;
+    };
+
+    const sorted = Array.from(new Set(imageModels)).sort((a, b) => {
+      const diff = score(b) - score(a);
+      return diff !== 0 ? diff : b.localeCompare(a);
+    });
+
+    console.log('VIP Poster image models priority:', sorted.slice(0, 3));
+    return sorted.slice(0, 3);
+  } catch {
+    return fallbackModels;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
-function buildBackgroundElement(
-  bgDataUri: string | null,
-  fallbackGradient: string
-): React.ReactElement {
-  if (bgDataUri) {
-    return React.createElement('img', {
-      src: bgDataUri,
-      alt: '',
-      width: 1260,
-      height: 1260,
-      style: {
-        position: 'absolute',
-        top: '-90px',
-        left: '-90px',
-        width: '1260px',
-        height: '1260px',
-        objectFit: 'cover',
-      },
+async function callGeminiImageModel(
+  apiKey: string,
+  model: string,
+  prompt: string,
+  timeoutMs: number
+): Promise<RawGeneratedImage null |> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    const endpoint = `https://${GEMINI_HOST}/v1beta/models/${encodeURIComponent(
+      model
+    )}:generateContent?key=${encodeURIComponent(apiKey)}`;
+
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      signal: controller.signal,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{ role: 'user', parts: [{ text: prompt }] }],
+        generationConfig: {
+          responseModalities: ['TEXT', 'IMAGE'],
+        },
+        safetySettings: [
+          { category: 'HARM_CATEGORY_HARASSMENT', threshold: 'BLOCK_ONLY_HIGH' },
+          { category: 'HARM_CATEGORY_HATE_SPEECH', threshold: 'BLOCK_ONLY_HIGH' },
+          { category: 'HARM_CATEGORY_SEXUALLY_EXPLICIT', threshold: 'BLOCK_ONLY_HIGH' },
+          { category: 'HARM_CATEGORY_DANGEROUS_CONTENT', threshold: 'BLOCK_ONLY_HIGH' },
+        ],
+      }),
     });
+
+    if (!res.ok) {
+      const errText = await res.text();
+      console.error(`VIP Poster ${model} failed (${res.status}):`, errText.slice(0, 260));
+      return null;
+    }
+
+    const json = (await res.json()) as {
+      candidates?: Array<{
+        finishReason?: string;
+        content?: {
+          parts?: Array<{
+            inlineData?: { data?: string; mimeType?: string };
+          }>;
+        };
+      }>;
+    };
+
+    const parts = json?.candidates?.[0]?.content?.parts || [];
+    for (const part of parts) {
+      if (part?.inlineData?.data) {
+        return {
+          data: part.inlineData.data,
+          mimeType: part.inlineData.mimeType || 'image/png',
+        };
+      }
+    }
+
+    console.error(
+      `VIP Poster ${model} returned no image. FinishReason:`,
+      json?.candidates?.[0]?.finishReason
+    );
+    return null;
+  } catch (err) {
+    console.error(`VIP Poster ${model} exception:`, err);
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function generateVipPosterImage(
+  input: RenderPostInput,
+  niche: NicheType,
+  brandName: string,
+  cleanScene: string
+): Promise<RawGeneratedImage null |> {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey) return null;
+
+  const deadline = Date.now() + 46000;
+  const models = await discoverBestImageModels(apiKey);
+  const primaryPrompt = buildVipPosterPrompt(input, niche, brandName, cleanScene, false);
+
+  for (const model of models) {
+    const remaining = deadline - Date.now();
+    if (remaining < 6000) break;
+
+    const img = await callGeminiImageModel(
+      apiKey,
+      model,
+      primaryPrompt,
+      Math.min(22000, remaining)
+    );
+    if (img) return img;
   }
 
-  return box({
-    position: 'absolute',
-    top: '0px',
-    left: '0px',
-    right: '0px',
-    bottom: '0px',
-    display: 'flex',
-    backgroundImage: fallbackGradient,
-  });
+  const remaining = deadline - Date.now();
+  if ((niche === 'freefire' || niche === 'gaming') && remaining > 9000 && models[0]) {
+    const safePrompt = buildVipPosterPrompt(input, niche, brandName, cleanScene, true);
+    const retryImg = await callGeminiImageModel(
+      apiKey,
+      models[0],
+      safePrompt,
+      Math.min(18000, remaining)
+    );
+    if (retryImg) return retryImg;
+  }
+
+  return null;
 }
 
-function buildAgencySplitLayout(
+function buildEmergencyFallback(
   input: RenderPostInput,
-  theme: NicheTheme,
-  bgDataUri: string | null,
-  brandName: string,
-  brandTagline: string,
-  topHeadline: string,
-  bannerHeadline: string,
-  bullets: string[],
-  dayTag: string
+  niche: NicheType,
+  brandName: string
 ): React.ReactElement {
-  const isLight = theme.isLightSplit;
-  const accent = theme.accent;
-  const primaryText = isLight ? '#0F172A' : '#FFFFFF';
-  const secondaryText = isLight ? '#334155' : '#D4D4D8';
-  const pillBg = isLight ? '#FFFFFF' : 'rgba(24,24,27,0.88)';
-  const pillBorder = isLight ? `${accent}44` : `${accent}66`;
+  const isGaming = niche === 'freefire' || niche === 'gaming';
+  const accent = isGaming
+    ? '#F97316'
+    : /^#[0-9A-Fa-f]{6}$/.test(input.accentHex)
+    ? input.accentHex
+    : '#10B981';
 
-  const fallbackGradient = isLight
-    ? `radial-gradient(circle at 85% 35%, ${accent}33 0%, #F1F5F9 55%), linear-gradient(135deg, #FFFFFF 0%, #E2E8F0 100%)`
-    : `radial-gradient(circle at 80% 30%, ${accent}44 0%, #09090B 58%), linear-gradient(135deg, #18181B 0%, #09090B 100%)`;
-
-  const scrimGradient = isLight
-    ? 'linear-gradient(90deg, rgba(255,255,255,0.97) 0%, rgba(255,255,255,0.92) 48%, rgba(255,255,255,0.38) 74%, rgba(15,23,42,0.12) 100%)'
-    : 'linear-gradient(90deg, rgba(9,9,11,0.96) 0%, rgba(9,9,11,0.88) 48%, rgba(9,9,11,0.36) 76%, rgba(9,9,11,0.18) 100%)';
+  const topLabel = brandName
+    ? brandName.toUpperCase()
+    : niche === 'freefire'
+    ? 'FF ESPORTS PRO'
+    : niche === 'gaming'
+    ? 'PRO GAMING'
+    : niche === 'ecommerce'
+    ? 'AGENCY GROWTH'
+    : 'FEATURED INSIGHT';
 
   return box(
     {
@@ -260,488 +385,139 @@ function buildAgencySplitLayout(
       height: '1080px',
       display: 'flex',
       flexDirection: 'column',
-      position: 'relative',
-      overflow: 'hidden',
-      backgroundColor: theme.surfaceBg,
-      fontFamily: 'sans-serif',
-    },
-    buildBackgroundElement(bgDataUri, fallbackGradient),
-    box({
-      position: 'absolute',
-      top: '0px',
-      left: '0px',
-      right: '0px',
-      bottom: '0px',
-      display: 'flex',
-      backgroundImage: scrimGradient,
-    }),
-    // Top Header Bar
-    box(
-      {
-        position: 'relative',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        padding: '48px 56px 0 56px',
-      },
-      box(
-        {
-          display: 'flex',
-          alignItems: 'center',
-          gap: '14px',
-          padding: '10px 22px 10px 12px',
-          borderRadius: '999px',
-          backgroundColor: pillBg,
-          border: `2px solid ${pillBorder}`,
-        },
-        box(
-          {
-            width: '40px',
-            height: '40px',
-            borderRadius: '999px',
-            backgroundColor: accent,
-            color: '#FFFFFF',
-            fontSize: '20px',
-            fontWeight: 900,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-          },
-          brandName.slice(0, 1)
-        ),
-        textSpan(
-          {
-            color: primaryText,
-            fontSize: '20px',
-            fontWeight: 800,
-            letterSpacing: '0.08em',
-          },
-          brandName
-        )
-      ),
-      box(
-        {
-          display: 'flex',
-          alignItems: 'center',
-          padding: '10px 20px',
-          borderRadius: '999px',
-          backgroundColor: 'rgba(9,9,11,0.78)',
-          border: `1px solid ${accent}`,
-          color: '#FFFFFF',
-          fontSize: '18px',
-          fontWeight: 700,
-          letterSpacing: '0.12em',
-        },
-        dayTag
-      )
-    ),
-    // Main Hero Copy Block
-    box(
-      {
-        position: 'relative',
-        flex: 1,
-        display: 'flex',
-        flexDirection: 'column',
-        justifyContent: 'center',
-        padding: '28px 56px 36px 56px',
-        maxWidth: '720px',
-      },
-      box(
-        {
-          display: 'flex',
-          color: primaryText,
-          fontSize: topHeadline.length > 16 ? '54px' : '68px',
-          fontWeight: 900,
-          lineHeight: 1.02,
-          letterSpacing: '-0.03em',
-        },
-        topHeadline
-      ),
-      box(
-        {
-          display: 'flex',
-          alignSelf: 'flex-start',
-          marginTop: '14px',
-          padding: '14px 26px',
-          borderRadius: '14px',
-          backgroundColor: accent,
-          color: '#FFFFFF',
-          fontSize: bannerHeadline.length > 22 ? '36px' : '44px',
-          fontWeight: 900,
-          lineHeight: 1.08,
-          letterSpacing: '-0.01em',
-        },
-        bannerHeadline
-      ),
-      input.subtext
-        ? box(
-            {
-              display: 'flex',
-              marginTop: '24px',
-              color: secondaryText,
-              fontSize: '26px',
-              fontWeight: 600,
-              lineHeight: 1.35,
-              maxWidth: '580px',
-            },
-            input.subtext
-          )
-        : null,
-      box(
-        {
-          display: 'flex',
-          flexDirection: 'column',
-          gap: '16px',
-          marginTop: '34px',
-          maxWidth: '540px',
-        },
-        ...bullets.map((point, idx) =>
-          keyedBox(
-            idx,
-            {
-              display: 'flex',
-              alignItems: 'center',
-              gap: '16px',
-              padding: '12px 18px',
-              borderRadius: '14px',
-              backgroundColor: isLight ? 'rgba(255,255,255,0.88)' : 'rgba(24,24,27,0.76)',
-              borderLeft: `5px solid ${accent}`,
-            },
-            box(
-              {
-                width: '32px',
-                height: '32px',
-                borderRadius: '999px',
-                backgroundColor: accent,
-                color: '#FFFFFF',
-                fontSize: '16px',
-                fontWeight: 900,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-              },
-              `0${idx + 1}`
-            ),
-            textSpan(
-              {
-                color: primaryText,
-                fontSize: '22px',
-                fontWeight: 700,
-                lineHeight: 1.2,
-              },
-              point
-            )
-          )
-        )
-      )
-    ),
-    // Bottom Branded Agency Footer Bar
-    box(
-      {
-        position: 'relative',
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: '22px 48px',
-        backgroundColor: theme.accentDark,
-        borderTop: `5px solid ${accent}`,
-      },
-      box(
-        {
-          display: 'flex',
-          color: '#FFFFFF',
-          fontSize: '32px',
-          fontWeight: 900,
-          letterSpacing: '0.1em',
-        },
-        brandName
-      ),
-      box(
-        {
-          display: 'flex',
-          marginTop: '4px',
-          color: '#E2E8F0',
-          fontSize: '20px',
-          fontWeight: 500,
-          letterSpacing: '0.03em',
-        },
-        brandTagline
-      )
-    )
-  );
-}
-
-function buildEditorialShowcaseLayout(
-  input: RenderPostInput,
-  theme: NicheTheme,
-  bgDataUri: string | null,
-  brandName: string,
-  brandTagline: string,
-  bullets: string[],
-  dayTag: string,
-  template: string
-): React.ReactElement {
-  const accent = theme.accent;
-  const isQuote = template === 'quote';
-  const isFrame = template === 'frame';
-
-  const fallbackGradient = `radial-gradient(circle at 20% 20%, ${accent}44 0%, #09090B 55%), radial-gradient(circle at 85% 80%, #1E293B 0%, #09090B 62%)`;
-  const scrimGradient = isQuote
-    ? 'linear-gradient(180deg, rgba(9,9,11,0.52) 0%, rgba(9,9,11,0.82) 50%, rgba(9,9,11,0.95) 100%)'
-    : 'linear-gradient(180deg, rgba(9,9,11,0.34) 0%, rgba(9,9,11,0.22) 38%, rgba(9,9,11,0.88) 74%, rgba(9,9,11,0.97) 100%)';
-
-  return box(
-    {
-      width: '1080px',
-      height: '1080px',
-      display: 'flex',
-      flexDirection: 'column',
-      position: 'relative',
-      overflow: 'hidden',
+      justifyContent: 'space-between',
+      padding: '84px',
       backgroundColor: '#09090B',
+      backgroundImage: `radial-gradient(circle at 80% 20%, ${accent}44 0%, #09090B 55%), radial-gradient(circle at 15% 85%, ${accent}26 0%, #09090B 60%)`,
       fontFamily: 'sans-serif',
     },
-    buildBackgroundElement(bgDataUri, fallbackGradient),
-    box({
-      position: 'absolute',
-      top: '0px',
-      left: '0px',
-      right: '0px',
-      bottom: '0px',
-      display: 'flex',
-      backgroundImage: scrimGradient,
-    }),
-    isFrame
-      ? box({
-          position: 'absolute',
-          top: '36px',
-          left: '36px',
-          right: '36px',
-          bottom: '36px',
-          border: `2px solid ${accent}99`,
-          borderRadius: '26px',
-          display: 'flex',
-        })
-      : null,
-    // Top Bar
     box(
       {
-        position: 'relative',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
-        padding: '58px 68px 0 68px',
       },
       box(
         {
           display: 'flex',
-          alignItems: 'center',
-          gap: '12px',
-          padding: '10px 22px',
-          borderRadius: '999px',
-          backgroundColor: 'rgba(9,9,11,0.78)',
-          border: `1px solid ${accent}88`,
-        },
-        box({
-          width: '12px',
-          height: '12px',
+          padding: '12px 24px',
           borderRadius: '999px',
           backgroundColor: accent,
-          display: 'flex',
-        }),
-        textSpan(
-          {
-            color: '#FFFFFF',
-            fontSize: '20px',
-            fontWeight: 700,
-            letterSpacing: '0.1em',
-            textTransform: 'uppercase',
-          },
-          input.angle.slice(0, 30)
-        )
+          color: '#FFFFFF',
+          fontSize: '20px',
+          fontWeight: 900,
+          letterSpacing: '0.12em',
+        },
+        topLabel
       ),
       box(
         {
           display: 'flex',
-          color: '#F4F4F5',
+          color: '#A1A1AA',
           fontSize: '20px',
-          fontWeight: 800,
+          fontWeight: 700,
           letterSpacing: '0.14em',
-          padding: '10px 20px',
-          borderRadius: '999px',
-          backgroundColor: 'rgba(9,9,11,0.68)',
         },
-        dayTag
+        `DAY ${String(input.dayNumber || 1).padStart(2, '0')}`
       )
     ),
-    // Main Content Area
     box(
       {
-        position: 'relative',
-        flex: 1,
         display: 'flex',
         flexDirection: 'column',
-        justifyContent: isQuote ? 'center' : 'flex-end',
-        alignItems: isQuote ? 'center' : 'flex-start',
-        textAlign: isQuote ? 'center' : 'left',
-        padding: '48px 68px 44px 68px',
       },
       box(
         {
           display: 'flex',
-          padding: '8px 20px',
-          borderRadius: '8px',
-          backgroundColor: accent,
           color: '#FFFFFF',
-          fontSize: '20px',
-          fontWeight: 800,
-          letterSpacing: '0.12em',
-          marginBottom: '22px',
-        },
-        brandName
-      ),
-      box(
-        {
-          display: 'flex',
-          color: '#FFFFFF',
-          fontSize: input.headline.length > 42 ? '58px' : '74px',
+          fontSize: input.headline.length > 36 ? '64px' : '78px',
           fontWeight: 900,
-          lineHeight: 1.06,
+          lineHeight: 1.05,
           letterSpacing: '-0.03em',
-          maxWidth: '920px',
         },
-        input.headline
+        input.headline.toUpperCase()
       ),
       input.subtext
         ? box(
             {
               display: 'flex',
-              marginTop: '24px',
-              paddingLeft: isQuote ? '0px' : '22px',
-              borderLeft: isQuote ? 'none' : `5px solid ${accent}`,
+              marginTop: '28px',
+              paddingLeft: '22px',
+              borderLeft: `6px solid ${accent}`,
               color: '#E4E4E7',
               fontSize: '30px',
               fontWeight: 500,
-              lineHeight: 1.38,
-              maxWidth: '840px',
+              lineHeight: 1.4,
             },
             input.subtext
           )
-        : null,
-      box(
-        {
-          display: 'flex',
-          flexWrap: 'wrap',
-          justifyContent: isQuote ? 'center' : 'flex-start',
-          gap: '14px',
-          marginTop: '34px',
-        },
-        ...bullets.map((b, idx) =>
-          keyedBox(
-            idx,
-            {
-              display: 'flex',
-              alignItems: 'center',
-              gap: '8px',
-              padding: '10px 18px',
-              borderRadius: '999px',
-              backgroundColor: 'rgba(24,24,27,0.84)',
-              border: `1px solid ${accent}55`,
-              color: '#F4F4F5',
-              fontSize: '18px',
-              fontWeight: 600,
-            },
-            box({
-              width: '8px',
-              height: '8px',
-              borderRadius: '999px',
-              backgroundColor: accent,
-              display: 'flex',
-            }),
-            textSpan({}, b)
-          )
-        )
-      )
+        : null
     ),
-    // Sleek Footer Strip
-    box(
-      {
-        position: 'relative',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        padding: '20px 68px 26px 68px',
-        borderTop: '1px solid rgba(255,255,255,0.14)',
-        backgroundColor: 'rgba(9,9,11,0.88)',
-      },
-      textSpan(
-        {
-          color: '#FFFFFF',
-          fontSize: '20px',
-          fontWeight: 800,
-          letterSpacing: '0.1em',
-        },
-        brandName
-      ),
-      textSpan(
-        {
-          color: '#A1A1AA',
-          fontSize: '18px',
-          fontWeight: 500,
-        },
-        brandTagline
-      )
-    )
+    box({
+      display: 'flex',
+      width: '120px',
+      height: '8px',
+      borderRadius: '999px',
+      backgroundColor: accent,
+    })
   );
 }
 
 /**
- * Renders a crisp 1080x1080 agency-grade PNG graphic tailored to the post niche.
- * Applies a 16% zoom-crop on the AI background image (1260x1260 shifted -90px)
- * so any corner AI watermark is 100% outside the canvas and never visible.
+ * Generates a full VIP, real agency-level AI poster with the user's dynamic company/brand name
+ * baked natively into the design (logo emblem, typography, commercial visuals & footer).
  */
 export async function renderWatermarkFreePostPng(input: RenderPostInput): Promise<Buffer> {
-  const theme = getNicheTheme(input);
-  const enhancedVisualPrompt = `${input.visualPrompt}. ${theme.photoDirection}. Strictly ZERO text, NO words, NO letters, NO numbers, NO watermarks, NO logos.`;
-  const bgDataUri = await generateCleanBackgroundDataUri(enhancedVisualPrompt);
+  const { brandName, cleanScene } = parseBrandAndScene(input.visualPrompt || '');
+  const combined = `${brandName} ${input.headline} ${input.subtext} ${input.angle} ${cleanScene}`;
+  const niche = detectNiche(combined);
 
-  const template = input.template || 'editorial';
-  const brandName = (CUSTOM_BRAND_NAME || theme.defaultBrand).toUpperCase();
-  const brandTagline = CUSTOM_BRAND_TAGLINE || theme.defaultTagline;
-  const { top: topHeadline, banner: bannerHeadline } = splitHeadline(input.headline, input.angle);
-  const bullets = buildSmartBullets(input, theme);
-  const dayTag = `DAY ${String(input.dayNumber || 1).padStart(2, '0')}`;
+  const generated = await generateVipPosterImage(input, niche, brandName, cleanScene);
 
-  const element =
-    template === 'editorial'
-      ? buildAgencySplitLayout(
-          input,
-          theme,
-          bgDataUri,
-          brandName,
-          brandTagline,
-          topHeadline,
-          bannerHeadline,
-          bullets,
-          dayTag
-        )
-      : buildEditorialShowcaseLayout(
-          input,
-          theme,
-          bgDataUri,
-          brandName,
-          brandTagline,
-          bullets,
-          dayTag,
-          template
-        );
+  if (generated) {
+    const dataUri = `data:${generated.mimeType};base64,${generated.data}`;
+    try {
+      // Subtle 6% edge-crop (1152x1152 shifted -36px) removes any corner watermark while preserving 100% of safe-zone logo & text
+      const croppedResponse = new ImageResponse(
+        box(
+          {
+            width: '1080px',
+            height: '1080px',
+            display: 'flex',
+            position: 'relative',
+            overflow: 'hidden',
+            backgroundColor: '#09090B',
+          },
+          React.createElement('img', {
+            src: dataUri,
+            alt: '',
+            width: 1152,
+            height: 1152,
+            style: {
+              position: 'absolute',
+              top: '-36px',
+              left: '-36px',
+              width: '1152px',
+              height: '1152px',
+              objectFit: 'cover',
+            },
+          })
+        ),
+        { width: 1080, height: 1080 }
+      );
+      const ab = await croppedResponse.arrayBuffer();
+      return Buffer.from(ab);
+    } catch (err) {
+      console.error('Edge-crop wrapper failed, returning raw VIP poster:', err);
+      return Buffer.from(generated.data, 'base64');
+    }
+  }
 
-  const imgResponse = new ImageResponse(element, {
+  // Only used if Gemini image API fails completely
+  const fallbackRes = new ImageResponse(buildEmergencyFallback(input, niche, brandName), {
     width: 1080,
     height: 1080,
   });
-
-  const arrayBuffer = await imgResponse.arrayBuffer();
-  return Buffer.from(arrayBuffer);
+  const ab = await fallbackRes.arrayBuffer();
+  return Buffer.from(ab);
 }
