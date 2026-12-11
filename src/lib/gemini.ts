@@ -11,31 +11,34 @@ export interface PlannedDayPost {
   li_caption: string;
 }
 
-export async function generate30DayPlan(topic: string): Promise<PlannedDayPost[]> {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) {
-    throw new Error('GEMINI_API_KEY is missing in environment variables.');
-  }
+async function generateBatch(
+  apiKey: string,
+  topic: string,
+  startDay: number,
+  endDay: number,
+  phaseFocus: string
+): Promise<PlannedDayPost[]> {
+  const count = endDay - startDay + 1;
 
   const systemInstruction = `You are an autonomous Chief Content Officer and Social Media Strategist.
-Given ONE broad 30-day mission topic, autonomously plan 30 COMPLETELY UNIQUE, non-repeating daily social media posts for Facebook Pages and LinkedIn.
+Plan ${count} COMPLETELY UNIQUE, non-repeating daily social media posts (Days ${startDay} to ${endDay}) for Facebook Pages and LinkedIn.
 
 CRITICAL RULES:
-1. Never repeat angles, hooks, or concepts across the 30 days. Mix frameworks: Contrarian Myth-Busting, Step-by-Step Playbook, Costly Mistake Breakdown, Mini Case Study, Quick Checklist, Behind-the-Scenes Insight, Hard Truth, Data/ROI Breakdown, Industry Trend, FAQ Deep Dive, etc.
-2. For each day, YOU autonomously pick:
-   - ai_tone (e.g. "Sharp Executive", "Conversational Mentor", "Bold Contrarian", "Data-Driven Strategist")
-   - ai_accent_hex (a refined hex color matching that post's mood, e.g. "#10B981", "#38BDF8", "#F59E0B", "#A78BFA", "#F43F5E", "#E4E4E7")
-   - ai_template (one of: "editorial", "quote", "minimal", "frame")
-3. headline: Punchy 3-7 word visual headline for the 1080x1080 graphic (no emojis, crisp English/Roman Urdu matching the user's topic language).
-4. subtext: 1 short supporting line (6-14 words) for the graphic.
-5. visual_prompt: Detailed photography/3D studio visual prompt for an AI image generator. MUST specify "NO text, NO words, NO letters, NO logos, dark luxury cinematic lighting, clean composition".
-6. fb_caption: Engaging, slightly conversational Facebook Page post (3-5 short paragraphs + 3-5 relevant hashtags).
-7. li_caption: High-authority, skimmable LinkedIn post with strong hook, bullet insights, and thoughtful closing question + 3-5 hashtags.
+1. Phase Focus for Days ${startDay}-${endDay}: ${phaseFocus}. Never repeat angles or hooks.
+2. For each day, autonomously pick:
+  - ai_tone (e.g. "Sharp Executive", "Conversational Mentor", "Bold Contrarian", "Data-Driven Strategist")
+  - ai_accent_hex (one of "#10B981", "#38BDF8", "#F59E0B", "#A78BFA", "#F43F5E", "#E4E4E7")
+  - ai_template (one of: "editorial", "quote", "minimal", "frame")
+3. headline: Punchy 3-7 word visual headline for a 1080x1080 graphic (no emojis, match user's language).
+4. subtext: 1 short supporting line (6-14 words).
+5. visual_prompt: Concise studio photography/3D prompt. MUST include "NO text, NO words, NO logos, dark luxury cinematic lighting".
+6. fb_caption: Engaging Facebook post (2-3 short paragraphs + 3-4 hashtags).
+7. li_caption: Skimmable LinkedIn post with strong hook, 3 concise bullet insights, closing question + 3-4 hashtags.
 
-Return ONLY a valid JSON array of exactly 30 objects.`;
+Return ONLY a valid JSON array of exactly ${count} objects.`;
 
   const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent?key=${apiKey}`,
+    `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${apiKey}`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -46,10 +49,10 @@ Return ONLY a valid JSON array of exactly 30 objects.`;
             role: 'user',
             parts: [
               {
-                text: `Create a complete 30-day unique content plan for this mission:
+                text: `Create Days ${startDay} to ${endDay} (${count} unique posts) for this mission:
 "${topic}"
 
-Return a JSON array of 30 items with exact keys: day_number (1..30), angle, headline, subtext, visual_prompt, ai_tone, ai_accent_hex, ai_template, fb_caption, li_caption.`,
+Return a JSON array of ${count} items with exact keys: day_number (${startDay}..${endDay}), angle, headline, subtext, visual_prompt, ai_tone, ai_accent_hex, ai_template, fb_caption, li_caption.`,
               },
             ],
           },
@@ -70,20 +73,40 @@ Return a JSON array of 30 items with exact keys: day_number (1..30), angle, head
   const data = await res.json();
   const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
   if (!rawText) {
-    throw new Error('Gemini returned an empty response.');
+    throw new Error(`Gemini returned an empty response for Days ${startDay}-${endDay}.`);
   }
 
   const parsed = JSON.parse(rawText) as PlannedDayPost[];
   if (!Array.isArray(parsed) || parsed.length === 0) {
-    throw new Error('Gemini did not return a valid 30-day JSON array.');
+    throw new Error(`Gemini did not return a valid JSON array for Days ${startDay}-${endDay}.`);
   }
 
-  return parsed.slice(0, 30).map((item, idx) => ({
+  return parsed.slice(0, count);
+}
+
+export async function generate30DayPlan(topic: string): Promise<PlannedDayPost[]> {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) {
+    throw new Error('GEMINI_API_KEY is missing in environment variables.');
+  }
+
+  // Run 3 batches of 10 days in parallel (~10-15s total instead of 60s+ timeout)
+  const [batch1, batch2, batch3] = await Promise.all([
+    generateBatch(apiKey, topic, 1, 10, 'Awareness, Myth-Busting, Hard Truths & Costly Mistakes'),
+    generateBatch(apiKey, topic, 11, 20, 'Step-by-Step Playbooks, Frameworks, Checklists & Mini Case Studies'),
+    generateBatch(apiKey, topic, 21, 30, 'Data/ROI Breakdowns, Behind-the-Scenes, Industry Trends & High-Converting CTAs'),
+  ]);
+
+  const combined = [...batch1, ...batch2, ...batch3];
+
+  return combined.slice(0, 30).map((item, idx) => ({
     day_number: idx + 1,
     angle: String(item.angle || `Day ${idx + 1} Insight`),
     headline: String(item.headline || `Day ${idx + 1}`),
     subtext: String(item.subtext || ''),
-    visual_prompt: String(item.visual_prompt || 'Minimalist dark obsidian studio lighting, luxury editorial background, no text'),
+    visual_prompt: String(
+      item.visual_prompt || 'Minimalist dark obsidian studio lighting, luxury editorial background, no text'
+    ),
     ai_tone: String(item.ai_tone || 'Executive'),
     ai_accent_hex: /^#[0-9A-Fa-f]{6}$/.test(item.ai_accent_hex) ? item.ai_accent_hex : '#10B981',
     ai_template: ['editorial', 'quote', 'minimal', 'frame'].includes(item.ai_template)
