@@ -122,9 +122,9 @@ function buildVipPosterPrompt(
   cleanSceneRaw: string,
   safeRetry: boolean
 ): string {
-  const cleanHeadline = input.headline.trim().slice(0, 62);
-  const cleanSubtext = input.subtext.trim().slice(0, 88);
-  const cleanScene = sanitizeVisualScene(cleanSceneRaw || input.angle);
+  const cleanHeadline = (input.headline || '').trim().slice(0, 62);
+  const cleanSubtext = (input.subtext || '').trim().slice(0, 88);
+  const cleanScene = sanitizeVisualScene(cleanSceneRaw || input.angle || '');
   const upperBrand = brandName ? brandName.toUpperCase() : '';
 
   const brandBlock = upperBrand
@@ -137,7 +137,6 @@ function buildVipPosterPrompt(
   const safeZoneRule =
     'CRITICAL COMPOSITION & QUALITY RULES: Square 1:1 social media poster designed by a senior $5,000/month creative director. Keep ALL text, logos, emblems, and faces strictly inside the central 82% safe zone with clean visual margin around all 4 outer edges. Zero stock watermarks, zero gibberish/misspelled words, zero amateur flat HTML box look — every element must look like a real Adobe Photoshop / Behance flagship agency ad.';
 
-  // If user explicitly provided a company/agency brand name and niche is ecommerce/creator/education, treat it as a flagship Agency Branded Poster
   if (niche === 'ecommerce' || (upperBrand && niche !== 'freefire' && niche !== 'gaming')) {
     const layoutDir = getAgencyLayoutDirection(input.template || 'editorial');
     return `Design an ULTRA-VIP, Real Agency-Level Commercial Social Media Ad Poster.
@@ -219,7 +218,6 @@ async function discoverBestImageModels(apiKey: string): Promise<string[]> {
 
     if (imageModels.length === 0) return fallbackModels;
 
-    // Prioritize highest quality image models first (nano-banana / pro / full flash-image before lite)
     const score = (name: string): number => {
       let s = 0;
       if (/nano-banana-3|pro-image/i.test(name)) s += 100;
@@ -249,7 +247,7 @@ async function callGeminiImageModel(
   model: string,
   prompt: string,
   timeoutMs: number
-): Promise<RawGeneratedImage null |> {
+): Promise<RawGeneratedImage | null> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
@@ -321,7 +319,7 @@ async function generateVipPosterImage(
   niche: NicheType,
   brandName: string,
   cleanScene: string
-): Promise<RawGeneratedImage null |> {
+): Promise<RawGeneratedImage | null> {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) return null;
 
@@ -430,12 +428,12 @@ function buildEmergencyFallback(
         {
           display: 'flex',
           color: '#FFFFFF',
-          fontSize: input.headline.length > 36 ? '64px' : '78px',
+          fontSize: (input.headline || '').length > 36 ? '64px' : '78px',
           fontWeight: 900,
           lineHeight: 1.05,
           letterSpacing: '-0.03em',
         },
-        input.headline.toUpperCase()
+        (input.headline || '').toUpperCase()
       ),
       input.subtext
         ? box(
@@ -477,7 +475,6 @@ export async function renderWatermarkFreePostPng(input: RenderPostInput): Promis
   if (generated) {
     const dataUri = `data:${generated.mimeType};base64,${generated.data}`;
     try {
-      // Subtle 6% edge-crop (1152x1152 shifted -36px) removes any corner watermark while preserving 100% of safe-zone logo & text
       const croppedResponse = new ImageResponse(
         box(
           {
@@ -513,7 +510,6 @@ export async function renderWatermarkFreePostPng(input: RenderPostInput): Promis
     }
   }
 
-  // Only used if Gemini image API fails completely
   const fallbackRes = new ImageResponse(buildEmergencyFallback(input, niche, brandName), {
     width: 1080,
     height: 1080,
