@@ -11,6 +11,10 @@ export interface PlannedDayPost {
   li_caption: string;
 }
 
+interface RawGeminiDayPost extends PlannedDayPost {
+  brand_name?: string;
+}
+
 const GEMINI_HOST = 'generativelanguage.googleapis.com';
 const ACCENTS = ['#10B981', '#38BDF8', '#F59E0B', '#A78BFA', '#F43F5E', '#E4E4E7'];
 const TEMPLATES: Array<'editorial' | 'quote' | 'minimal' | 'frame'> = [
@@ -20,8 +24,38 @@ const TEMPLATES: Array<'editorial' | 'quote' | 'minimal' | 'frame'> = [
   'frame',
 ];
 
+function extractBrandFromTopic(topic: string): string {
+  const patterns = [
+    /(?:company|brand|agency|business|channel|page|store)\s*(?:ka\s*)?(?:name|naam)?\s*(?:is|hai|:|-)?\s*["']?([A-Za-z0-9][A-Za-z0-9 &.\-]{1,26})["']?/i,
+    /\b(?:for|by)\s+([A-Z][A-Za-z0-9]*(?:\s+(?:LLC|LTD|INC|AGENCY|STUDIO|MEDIA|LABS|DIGITAL|CO))?)\b/,
+  ];
+
+  for (const regex of patterns) {
+    const match = topic.match(regex);
+    if (match?.[1]) {
+      const cleaned = match[1]
+        .split(/\b(?:hai|for|ke|k|liye|lye|and|aur|about|on|posts?|content|marketing|agency)\b|[.,|;\n]/i)[0]
+        .trim();
+      if (cleaned.length >= 2 && cleaned.length <= 28) {
+        return cleaned;
+      }
+    }
+  }
+  return '';
+}
+
+function attachBrandTag(visualPrompt: string, brandName: string): string {
+  const cleanPrompt = visualPrompt.replace(/^\[BRAND:[^\]]*\]\s*/i, '').trim();
+  const cleanBrand = brandName.replace(/[\[\]]/g, '').trim();
+  if (!cleanBrand || /^none$/i.test(cleanBrand)) {
+    return cleanPrompt;
+  }
+  return `[BRAND: ${cleanBrand}] ${cleanPrompt}`;
+}
+
 function buildFallback30DayPlan(topic: string): PlannedDayPost[] {
   const cleanTopic = topic.trim();
+  const detectedBrand = extractBrandFromTopic(cleanTopic);
   const frameworks = [
     'Myth Busting', 'Quick Win', 'Costly Mistake', 'Step-by-Step Playbook', 'Hard Truth',
     'Mini Case Study', '3-Point Checklist', 'Behind the Scenes', 'ROI Breakdown', 'Industry Trend',
@@ -38,7 +72,10 @@ function buildFallback30DayPlan(topic: string): PlannedDayPost[] {
       angle: `${fw}: ${cleanTopic}`,
       headline: `${fw.toUpperCase()} — DAY ${day}`,
       subtext: `Practical insight on ${cleanTopic.slice(0, 55)}`,
-      visual_prompt: `Clean commercial studio photography representing ${cleanTopic}, modern desk and analytics vibe, NO text, NO words, NO logos`,
+      visual_prompt: attachBrandTag(
+        `High-end commercial agency studio photography representing ${cleanTopic}, modern executive desk and growth visual`,
+        detectedBrand
+      ),
       ai_tone: day % 2 === 0 ? 'Sharp Executive' : 'Conversational Mentor',
       ai_accent_hex: ACCENTS[idx % ACCENTS.length],
       ai_template: TEMPLATES[idx % TEMPLATES.length],
@@ -81,7 +118,7 @@ async function discoverActiveModels(
               /flash/i.test(name) &&
               !/(image|audio|tts|embed|live|robotics|computer|deep-research|vision|gemma)/i.test(name)
           )
-        : all.filter((name) => /gemini/i.test(name) && /image/i.test(name));
+        : all.filter((name) => /(gemini.*image|nano-banana)/i.test(name));
 
     if (filtered.length === 0) return defaultList;
 
@@ -102,7 +139,7 @@ async function discoverActiveModels(
   }
 }
 
-function extractJsonArray(rawText: string): PlannedDayPost[] | null {
+function extractJsonArray(rawText: string): RawGeminiDayPost[] | null {
   try {
     const cleaned = rawText
       .replace(/^```json\s*/i, '')
@@ -114,7 +151,7 @@ function extractJsonArray(rawText: string): PlannedDayPost[] | null {
     const end = cleaned.lastIndexOf(']');
     const slice = start !== -1 && end !== -1 ? cleaned.slice(start, end + 1) : cleaned;
     const parsed = JSON.parse(slice);
-    return Array.isArray(parsed) ? (parsed as PlannedDayPost[]) : null;
+    return Array.isArray(parsed) ? (parsed as RawGeminiDayPost[]) : null;
   } catch {
     return null;
   }
@@ -128,16 +165,19 @@ async function generateGeminiBatch(
   endDay: number,
   focus: string,
   deadline: number
-): Promise<PlannedDayPost[] | null> {
+): Promise<RawGeminiDayPost[] | null> {
   const count = endDay - startDay + 1;
-  const prompt = `Create ${count} COMPLETELY UNIQUE, high-impact social media posts (Days ${startDay} to ${endDay}) for: "${topic}".
+  const prompt = `Create ${count} COMPLETELY UNIQUE, agency-grade social media posts (Days ${startDay} to ${endDay}) for this user request: "${topic}".
 Phase focus: ${focus}.
+IMPORTANT: If the user mentioned a company, agency, brand, store, or channel name (in English or Roman Urdu, e.g. "ECOMIFE", "Ecomife LLC", etc.), extract that EXACT name into "brand_name" for every object AND weave it naturally into the captions where appropriate. If NO brand/company name was mentioned, set "brand_name" to "".
+
 Return ONLY a valid JSON array of ${count} objects with exact keys:
 - day_number (integer ${startDay}..${endDay})
+- brand_name (string: exact company/brand/channel name from user prompt, or "" if none)
 - angle (short unique angle, 3-5 words)
-- headline (bold punchy graphic headline, 3-6 words, NO emojis, NO "Day X")
-- subtext (sharp supporting line for graphic, 6-10 words)
-- visual_prompt (photorealistic commercial agency photography prompt for this post, NO text, NO words, NO logos)
+- headline (bold punchy poster headline, 3-6 words, NO emojis, NO "Day X")
+- subtext (sharp supporting line for the poster, 6-11 words)
+- visual_prompt (rich, art-directed commercial scene description for a VIP graphic designer poster — describe the exact subject, people/characters, objects, lighting, and studio mood)
 - ai_tone (2 words, e.g. "Bold Agency")
 - ai_accent_hex (one of "#10B981", "#38BDF8", "#F59E0B", "#A78BFA", "#F43F5E")
 - ai_template (one of "editorial", "quote", "minimal", "frame")
@@ -197,6 +237,7 @@ Make every single post deeply valuable, human-sounding, specific to "${topic}", 
 export async function generate30DayPlan(topic: string): Promise<PlannedDayPost[]> {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   const fallback = buildFallback30DayPlan(topic);
+  const regexBrand = extractBrandFromTopic(topic);
   if (!apiKey) return fallback;
 
   // Hard 42-second cap: guarantees Vercel 60s timeout can NEVER happen
@@ -205,7 +246,6 @@ export async function generate30DayPlan(topic: string): Promise<PlannedDayPost[]
   try {
     const models = await discoverActiveModels(apiKey, 'text');
 
-    // 3 fast parallel batches of 10 days each
     const [b1, b2, b3] = await Promise.all([
       generateGeminiBatch(
         apiKey,
@@ -240,21 +280,28 @@ export async function generate30DayPlan(topic: string): Promise<PlannedDayPost[]
       return fallback;
     }
 
-    const combined = [
+    const combined: RawGeminiDayPost[] = [
       ...(b1 || fallback.slice(0, 10)),
       ...(b2 || fallback.slice(10, 20)),
       ...(b3 || fallback.slice(20, 30)),
     ];
 
+    // Pick consistent brand name across all 30 posts if AI extracted one in any batch
+    const aiBrand =
+      combined.find((p) => typeof p.brand_name === 'string' && p.brand_name.trim().length >= 2)
+        ?.brand_name?.trim() || regexBrand;
+
     return Array.from({ length: 30 }, (_, idx) => {
       const item = combined[idx] || fallback[idx];
       const hex = String(item.ai_accent_hex || '');
+      const rawPrompt = String(item.visual_prompt || fallback[idx].visual_prompt);
+
       return {
         day_number: idx + 1,
         angle: String(item.angle || fallback[idx].angle),
         headline: String(item.headline || fallback[idx].headline),
         subtext: String(item.subtext || fallback[idx].subtext),
-        visual_prompt: String(item.visual_prompt || fallback[idx].visual_prompt),
+        visual_prompt: attachBrandTag(rawPrompt, aiBrand),
         ai_tone: String(item.ai_tone || 'Executive'),
         ai_accent_hex: /^#[0-9A-Fa-f]{6}$/.test(hex) ? hex : ACCENTS[idx % ACCENTS.length],
         ai_template: TEMPLATES.includes(item.ai_template)
@@ -274,7 +321,7 @@ export async function generateCleanBackgroundDataUri(visualPrompt: string): Prom
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) return null;
 
-  const safePrompt = `${visualPrompt}. Ultra-clean commercial agency photography, crisp studio lighting, sharp focus, zero text, no words, no letters, no watermarks, clean composition.`;
+  const safePrompt = `${visualPrompt}. Ultra-clean commercial agency photography, crisp studio lighting, sharp focus, zero watermarks.`;
   const models = await discoverActiveModels(apiKey, 'image');
 
   for (const model of models) {
@@ -287,8 +334,8 @@ export async function generateCleanBackgroundDataUri(visualPrompt: string): Prom
         signal: controller.signal,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          contents: [{ parts: [{ text: safePrompt }] }],
-          generationConfig: { responseModalities: ['IMAGE'] },
+          contents: [{ role: 'user', parts: [{ text: safePrompt }] }],
+          generationConfig: { responseModalities: ['TEXT', 'IMAGE'] },
         }),
       });
 
