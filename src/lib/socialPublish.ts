@@ -1,5 +1,5 @@
 import { createAdminSupabase } from './supabase/admin';
-import { renderWatermarkFreePostPng } from './renderPostImage';
+import { renderWatermarkFreePostPng, type NicheType } from './renderPostImage';
 
 export interface PublishResult {
   fbPostId?: string;
@@ -8,69 +8,93 @@ export interface PublishResult {
   errors: string[];
 }
 
-export async function ensurePostImageUploaded(post: {
-  id: string;
-  user_id: string;
-  headline: string;
-  subtext: string;
-  angle: string;
-  day_number: number;
-  ai_accent_hex: string;
-  ai_template: string;
-  visual_prompt: string;
-  image_url?: string | null;
-}): Promise<{ imageUrl: string; pngBuffer: Buffer }> {
-  const admin = createAdminSupabase();
+function detectNiche(text: string): NicheType {
+  const t = text.toLowerCase();
+  if (t.includes('free fire') || t.includes('freefire') || t.includes('garena')) {
+    return 'freefire';
+  }
+  if (t.includes('game') || t.includes('gaming') || t.includes('esport')) {
+    return 'gaming';
+  }
+  if (
+    t.includes('ecom') ||
+    t.includes('shopify') ||
+    t.includes('store') ||
+    t.includes('product') ||
+    t.includes('llc')
+  ) {
+    return 'ecommerce';
+  }
+  if (
+    t.includes('learn') ||
+    t.includes('study') ||
+    t.includes('book') ||
+    t.includes('course') ||
+    t.includes('educat')
+  ) {
+    return 'education';
+  }
+  if (t.includes('lifestyle') || t.includes('fitness') || t.includes('daily')) {
+    return 'lifestyle';
+  }
+  return 'creator';
+}
 
-  // Always render if no image URL exists yet
-  if (post.image_url) {
+export async function ensurePostImageUploaded(
+  post: {
+    id: string;
+    user_id: string;
+    mission_id: string;
+    headline: string;
+    subtext?: string | null;
+    angle?: string | null;
+    day_number: number;
+    visual_prompt?: string | null;
+    image_url?: string | null;
+    bg_image_url?: string | null;
+    final_image_url?: string | null;
+  },
+  mission?: { topic?: string | null }
+): Promise<{ imageUrl: string; pngBuffer: Buffer }> {
+  const admin = createAdminSupabase();
+  const cachedFinalUrl = post.final_image_url || post.image_url;
+
+  if (cachedFinalUrl) {
     try {
-      const existingRes = await fetch(post.image_url);
+      const existingRes = await fetch(cachedFinalUrl);
       if (existingRes.ok) {
         const buf = Buffer.from(await existingRes.arrayBuffer());
-        return { imageUrl: post.image_url, pngBuffer: buf };
+        return { imageUrl: cachedFinalUrl, pngBuffer: buf };
       }
     } catch {
-      // Regenerate below
+      // Fall through to re-render
     }
   }
 
-  const pngBuffer = await renderWatermarkFreePostPng({
+  const topic = mission?.topic?.trim() || '';
+  const niche = detectNiche(`${topic} ${post.angle || ''} ${post.visual_prompt || ''}`);
+
+  const { buffer, finalImageUrl } = await renderWatermarkFreePostPng({
+    postId: post.id,
+    userId: post.user_id,
+    missionId: post.mission_id,
+    niche,
+    brandLabel: topic ? topic.slice(0, 28) : undefined,
+    dayLabel: `Day ${String(post.day_number).padStart(2, '0')}`,
     headline: post.headline,
-    subtext: post.subtext,
-    angle: post.angle,
-    dayNumber: post.day_number,
-    accentHex: post.ai_accent_hex,
-    template: post.ai_template,
-    visualPrompt: post.visual_prompt,
+    subtext: post.subtext || undefined,
+    visualPrompt: post.visual_prompt || post.angle || post.headline,
+    bgImageUrl: post.bg_image_url || null,
   });
-
-  const filePath = `${post.user_id}/${post.id}.png`;
-  const { error: uploadErr } = await admin.storage
-    .from('post-images')
-    .upload(filePath, pngBuffer, {
-      contentType: 'image/png',
-      upsert: true,
-    });
-
-  if (uploadErr) {
-    throw new Error(`Supabase Storage upload failed: ${uploadErr.message}`);
-  }
-
-  const { data: pubData } = admin.storage.from('post-images').getPublicUrl(filePath);
-  const imageUrl = pubData.publicUrl;
 
   await admin
     .from('scheduled_posts')
-    .update({ image_url: imageUrl })
+    .update({ image_url: finalImageUrl })
     .eq('id', post.id);
 
-  return { imageUrl, pngBuffer };
+  return { imageUrl: finalImageUrl, pngBuffer: buffer };
 }
 
-/**
- * Publishes an image + caption directly to a connected Facebook Page via Meta Graph API v21.0
- */
 export async function publishToFacebookPage(params: {
   pageId: string;
   pageAccessToken: string;
@@ -97,16 +121,12 @@ export async function publishToFacebookPage(params: {
   return json.post_id || json.id;
 }
 
-/**
- * Publishes an image + caption directly to LinkedIn (Personal Profile) via LinkedIn Assets + UGC Posts API
- */
 export async function publishToLinkedIn(params: {
-  personUrn: string; // e.g., urn:li:person:ABC123
+  personUrn: string;
   accessToken: string;
   pngBuffer: Buffer;
   caption: string;
 }): Promise<string> {
-  // Step 1: Register Image Upload
   const registerRes = await fetch('https://api.linkedin.com/v2/assets?action=registerUpload', {
     method: 'POST',
     headers: {
@@ -143,7 +163,6 @@ export async function publishToLinkedIn(params: {
     throw new Error('LinkedIn did not return uploadUrl or asset URN.');
   }
 
-  // Step 2: Upload raw PNG bytes
   const uploadRes = await fetch(uploadUrl, {
     method: 'PUT',
     headers: {
@@ -157,7 +176,6 @@ export async function publishToLinkedIn(params: {
     throw new Error(`LinkedIn Image Binary Upload failed (${uploadRes.status})`);
   }
 
-  // Step 3: Publish UGC Post
   const postRes = await fetch('https://api.linkedin.com/v2/ugcPosts', {
     method: 'POST',
     headers: {
@@ -194,15 +212,12 @@ export async function publishToLinkedIn(params: {
   return postJson.id || 'published';
 }
 
-/**
- * Full pipeline for publishing a single scheduled_posts record
- */
 export async function executePostPublish(postId: string): Promise<PublishResult> {
   const admin = createAdminSupabase();
 
   const { data: post, error: postErr } = await admin
     .from('scheduled_posts')
-    .select('*, missions(post_to_facebook, post_to_linkedin)')
+    .select('*, missions(topic, post_to_facebook, post_to_linkedin)')
     .eq('id', postId)
     .single();
 
@@ -219,7 +234,7 @@ export async function executePostPublish(postId: string): Promise<PublishResult>
   const fbAccount = accounts?.find((a) => a.platform === 'facebook');
   const liAccount = accounts?.find((a) => a.platform === 'linkedin');
 
-  const { imageUrl, pngBuffer } = await ensurePostImageUploaded(post);
+  const { imageUrl, pngBuffer } = await ensurePostImageUploaded(post, post.missions);
 
   const errors: string[] = [];
   let fbPostId: string | undefined;
