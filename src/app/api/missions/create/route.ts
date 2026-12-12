@@ -5,10 +5,13 @@ import { generate30DayPlan } from '@/lib/gemini';
 import { ensurePostImageUploaded } from '@/lib/socialPublish';
 
 export const maxDuration = 60;
+export const runtime = 'nodejs';
 
 export async function POST(request: Request) {
   const supabase = createServerSupabase();
-  const { data: { user } } = await supabase.auth.getUser();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
 
   if (!user) {
     return NextResponse.json({ error: 'Please sign in with Google first.' }, { status: 401 });
@@ -21,19 +24,15 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Please enter a clear 30-day topic.' }, { status: 400 });
     }
 
-    // 1. AI plans all 30 unique posts autonomously (zero manual tone/color pickers)
     const plan = await generate30DayPlan(topic.trim());
-
     const admin = createAdminSupabase();
 
-    // Pause any previous active missions for this user
     await admin
       .from('missions')
       .update({ status: 'paused' })
       .eq('user_id', user.id)
       .eq('status', 'active');
 
-    // 2. Create new active 30-day mission
     const { data: mission, error: missionErr } = await admin
       .from('missions')
       .insert({
@@ -50,7 +49,6 @@ export async function POST(request: Request) {
       throw new Error(missionErr?.message || 'Could not save mission.');
     }
 
-    // 3. Schedule Day 1..30 at daily intervals (05:00 UTC = 10:00 AM PKT)
     const baseDate = new Date();
     baseDate.setUTCHours(5, 0, 0, 0);
 
@@ -84,9 +82,29 @@ export async function POST(request: Request) {
       throw new Error(postsErr?.message || 'Could not save 30-day posts.');
     }
 
+    const results = await Promise.allSettled(
+      insertedPosts.slice(0, 3).map((post) => ensurePostImageUploaded(post, mission))
+    );
+
+    const updatedPosts = insertedPosts.map((post, idx) => {
+      if (idx >= 3) return post;
+      const r = results[idx];
+      if (r?.status === 'fulfilled') {
+        return {
+          ...post,
+          image_url: r.value.imageUrl,
+          final_image_url: r.value.imageUrl,
+        };
+      }
+      if (r?.status === 'rejected') {
+        console.error('[create-mission] image render failed:', r.reason);
+      }
+      return post;
+    });
+
     return NextResponse.json({
       mission,
-      posts: insertedPosts,
+      posts: updatedPosts,
     });
   } catch (err) {
     console.error('Create mission error:', err);
