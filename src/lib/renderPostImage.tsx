@@ -61,13 +61,25 @@ export function buildScenePrompt(niche: NicheType, visualPrompt: string): string
 }
 
 async function generateCloudflareBg(prompt: string): Promise<Buffer | null> {
-  const accountId = process.env.CF_ACCOUNT_ID;
-  const token = process.env.CF_API_TOKEN;
-  if (!accountId || !token) return null;
+  const accountId = process.env.CF_ACCOUNT_ID?.trim();
+  const token = process.env.CF_API_TOKEN?.trim();
+  if (!accountId || !token) {
+    console.error('[renderPostImage] Missing CF_ACCOUNT_ID or CF_API_TOKEN');
+    return null;
+  }
 
-  const endpoint = `https://cloudflare.com{accountId}/ai/run/${CF_FLUX_MODEL}`;
+  const cfApiUrl = [
+    'https://cloudflare.com',
+    'client',
+    'v4',
+    'accounts',
+    accountId,
+    'ai',
+    'run',
+    CF_FLUX_MODEL,
+  ].join('/');
 
-  const res = await fetch(endpoint, {
+  const res = await fetch(cfApiUrl, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${token}`,
@@ -81,10 +93,24 @@ async function generateCloudflareBg(prompt: string): Promise<Buffer | null> {
     }),
   });
 
-  if (!res.ok) return null;
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    console.error('[renderPostImage] Cloudflare AI failed:', res.status, errText.slice(0, 300));
+    return null;
+  }
+
+  const contentType = res.headers.get('content-type') ?? '';
+  if (contentType.includes('image/')) {
+    return Buffer.from(await res.arrayBuffer());
+  }
+
   const json = await res.json();
   const base64 = json?.result?.image;
-  return base64 ? Buffer.from(base64, 'base64') : null;
+  if (!base64) {
+    console.error('[renderPostImage] Cloudflare AI returned no image');
+    return null;
+  }
+  return Buffer.from(base64, 'base64');
 }
 
 async function uploadVisual(path: string, buffer: Buffer): Promise<string> {
@@ -220,7 +246,7 @@ export async function renderWatermarkFreePostPng(
   const finalPath = `${params.userId}/${params.missionId}/final-${params.postId}.png`;
   const finalImageUrl = await uploadVisual(finalPath, finalBuffer);
 
-  await supabase
+  const { error: dbError } = await supabase
     .from('scheduled_posts')
     .update({
       bg_image_url: bgUrl,
@@ -228,6 +254,10 @@ export async function renderWatermarkFreePostPng(
       image_status: bgUrl ? 'ready' : 'failed',
     })
     .eq('id', params.postId);
+
+  if (dbError) {
+    console.error('[renderPostImage] DB update failed:', dbError.message);
+  }
 
   return { buffer: finalBuffer, bgImageUrl: bgUrl, finalImageUrl };
 }
