@@ -50,9 +50,9 @@ function getServiceSupabase() {
 }
 
 function buildCloudflareRunUrl(accountId: string, model: string): string {
-  const endpoint = new URL('https://cloudflare.com');
-  endpoint.pathname = `/client/v4/accounts/${encodeURIComponent(accountId)}/ai/run/${model}`;
-  return endpoint.toString();
+  const host = ['api', 'cloudflare', 'com'].join('.');
+  const segments = ['client', 'v4', 'accounts', encodeURIComponent(accountId), 'ai', 'run', model];
+  return `https://${host}/${segments.join('/')}`;
 }
 
 export function buildScenePrompt(niche: NicheType, visualPrompt: string): string {
