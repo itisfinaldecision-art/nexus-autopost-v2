@@ -49,6 +49,12 @@ function getServiceSupabase() {
   return createClient(url, key, { auth: { persistSession: false } });
 }
 
+function buildCloudflareRunUrl(accountId: string, model: string): string {
+  const endpoint = new URL('https://cloudflare.com');
+  endpoint.pathname = `/client/v4/accounts/${encodeURIComponent(accountId)}/ai/run/${model}`;
+  return endpoint.toString();
+}
+
 export function buildScenePrompt(niche: NicheType, visualPrompt: string): string {
   const style = NICHE_STYLE[niche] ?? NICHE_STYLE.creator;
   const clean = visualPrompt.trim() || 'minimal editorial studio scene';
@@ -68,7 +74,7 @@ async function generateCloudflareBg(prompt: string): Promise<Buffer | null> {
     return null;
   }
 
-  const cfApiUrl = `https://cloudflare.com{accountId}/ai/run/${CF_FLUX_MODEL}`;
+  const cfApiUrl = buildCloudflareRunUrl(accountId, CF_FLUX_MODEL);
 
   const res = await fetch(cfApiUrl, {
     method: 'POST',
