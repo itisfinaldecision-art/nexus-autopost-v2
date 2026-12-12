@@ -84,9 +84,7 @@ async function generateCloudflareBg(prompt: string): Promise<Buffer | null> {
     },
     body: JSON.stringify({
       prompt,
-      steps: 4,
-      width: 1024,
-      height: 1024,
+      steps: 4
     }),
   });
 
