@@ -102,19 +102,6 @@ function sanitizeVisualScene(text: string): string {
     .replace(/\bviolent|violence|gore|death|dead\b/gi, 'intense esports action');
 }
 
-function getAgencyLayoutDirection(template: string): string {
-  if (template === 'frame') {
-    return 'LAYOUT STYLE: High-converting bright commercial split-poster (like a top-tier Amazon/Shopify agency ad) — crisp clean studio backdrop on the left holding bold colored headline ribbon + 3 sleek minimal icon-style key points, and a sharp photorealistic business specialist / modern laptop analytics visual on the right, anchored by a bold solid dark-emerald or navy brand footer strip at the bottom.';
-  }
-  if (template === 'minimal') {
-    return 'LAYOUT STYLE: Ultra-luxury dark obsidian & emerald/gold Fortune-500 agency campaign poster — dramatic studio-lit 3D revenue chart / sleek commercial product visual in center-right, razor-sharp bold Swiss typography with glowing accent highlight bar, clean executive spacing, subtle branded footer signature.';
-  }
-  if (template === 'quote') {
-    return 'LAYOUT STYLE: Authoritative corporate editorial poster — photorealistic high-end office/studio scene with cinematic depth of field and refined gradient overlay, bold statement headline in center-left with vibrant colored highlight strip, crisp supporting line, and sleek agency brand mark.';
-  }
-  return 'LAYOUT STYLE: Flagship ECOMIFE-style professional digital agency ad poster — photorealistic bright modern agency hero photography (confident e-commerce strategist with laptop, rising sales metrics & clean studio props), bold two-tone agency headline inside a vibrant solid colored ribbon banner, ultra-clean visual hierarchy, and a solid branded footer bar across the bottom.';
-}
-
 function buildVipPosterPrompt(
   input: RenderPostInput,
   niche: NicheType,
@@ -122,81 +109,73 @@ function buildVipPosterPrompt(
   cleanSceneRaw: string,
   safeRetry: boolean
 ): string {
-  const cleanHeadline = (input.headline || '').trim().slice(0, 62);
-  const cleanSubtext = (input.subtext || '').trim().slice(0, 88);
+  const cleanHeadline = (input.headline || '').trim().slice(0, 58);
+  const cleanSubtext = (input.subtext || '').trim().slice(0, 82);
   const cleanScene = sanitizeVisualScene(cleanSceneRaw || input.angle || '');
   const upperBrand = brandName ? brandName.toUpperCase() : '';
 
   const brandBlock = upperBrand
-    ? `EXACT BRANDING (MANDATORY):
-- Create a sleek, modern minimalist graphic logo icon paired with the EXACT company name "${upperBrand}" neatly positioned in the top-left corner (inside the safe zone).
-- Include a clean, professional branded agency signature/footer bar at the bottom featuring "${upperBrand}".
-- Spell "${upperBrand}" with 100% letter-for-letter accuracy. Do NOT invent fake phone numbers, fake websites, or random placeholder text.`
-    : `BRANDING: Keep the design clean and authoritative without inventing any random fake company names, fake URLs, or placeholder contact info.`;
+    ? `BRAND IDENTITY: Include a sleek minimalist emblem paired with exact brand text "${upperBrand}" cleanly placed in the top-left safe zone and in a refined bottom footer bar. Spell "${upperBrand}" accurately; never add fake phone numbers, fake websites, or random placeholder text.`
+    : `BRAND IDENTITY: Keep the poster clean and authoritative without inventing fake company names, URLs, or contact details.`;
 
   const safeZoneRule =
-    'CRITICAL COMPOSITION & QUALITY RULES: Square 1:1 social media poster designed by a senior $5,000/month creative director. Keep ALL text, logos, emblems, and faces strictly inside the central 82% safe zone with clean visual margin around all 4 outer edges. Zero stock watermarks, zero gibberish/misspelled words, zero amateur flat HTML box look — every element must look like a real Adobe Photoshop / Behance flagship agency ad.';
+    'COMPOSITION RULES: Square 1:1 VIP social media poster. Keep all text, logos, emblems, and main subjects inside the central 82% safe zone with clean visual margin from all four outer edges. Crisp readable typography, zero clutter, zero gibberish text, zero watermarks.';
 
   if (niche === 'ecommerce' || (upperBrand && niche !== 'freefire' && niche !== 'gaming')) {
-    const layoutDir = getAgencyLayoutDirection(input.template || 'editorial');
-    return `Design an ULTRA-VIP, Real Agency-Level Commercial Social Media Ad Poster.
-${layoutDir}
+    return `Design a high-impact, VIP commercial agency social media poster.
 ${brandBlock}
-VISUAL SCENE: ${cleanScene}. Photorealistic 8K commercial photography / high-end 3D commercial art direction, rich studio lighting, crisp depth, authentic human or executive workspace energy — NOT a generic template.
-TYPOGRAPHY:
-- Main Headline (bold, punchy, crystal clear, exact spelling): "${cleanHeadline.toUpperCase()}"
-- Supporting Subtitle (clean, sharp, readable): "${cleanSubtext}"
-- Use refined agency color harmony (crisp emerald green, deep navy, gold, or electric blue accents) with razor-sharp contrast and balanced whitespace.
+VISUAL DIRECTION: ${cleanScene}. Minimalist high-contrast luxury agency art direction — deep midnight navy, charcoal, or crisp commercial studio tones with brushed gold or emerald accents, sharp studio lighting, clean commercial hierarchy, zero clutter.
+TYPOGRAPHY: Bold, sharp agency headline reading "${cleanHeadline.toUpperCase()}" with a clean accent highlight and crisp supporting line "${cleanSubtext}".
 ${safeZoneRule}`;
   }
 
   if (niche === 'freefire') {
     const headlineText = safeRetry ? 'PRO AIM & SENSITIVITY' : cleanHeadline.toUpperCase();
-    const emblemText = upperBrand ? `"${upperBrand}" + fiery "FF"` : 'fiery gold-and-orange "FF"';
-    return `Design an ULTRA-VIP, AAA Esports Gaming Social Media Poster in iconic Free Fire battle-royale tournament style.
-VISUALS: Dynamic, ultra-detailed stylized 3D battle-royale game characters in badass futuristic tactical streetwear and neon-lit esports outfits standing in a heroic action pose. Dramatic fiery orange, electric gold, and cyan rim lighting, glowing neon HUD targeting reticle effects, cinematic smoke, sparks, and rich dark stadium atmosphere.
-LOGO & BADGE: Include a sleek metallic ${emblemText} esports emblem badge neatly placed in the upper-left inside the safe zone.
-TYPOGRAPHY: Bold, sharp 3D metallic esports headline text at the bottom-center reading exactly: "${headlineText}" with a glowing accent bar and smaller crisp subtitle reading: "${cleanSubtext}".
-STYLE: Official AAA gaming promotional key art, Unreal Engine 5 cinematic render, tournament poster quality, high contrast. ${safeZoneRule}`;
+    const emblemText = upperBrand ? `"${upperBrand}" + "FF"` : 'fiery "FF" emblem';
+    return `Design a VIP battle-royale esports gaming poster in Free Fire tournament style.
+VISUAL DIRECTION: Stylized 3D battle-royale characters in sleek tactical outfits with dramatic fiery orange, gold, and cyan rim lighting, glowing HUD targeting accents, and dynamic stadium depth.
+BADGE & LOGO: Place a crisp metallic ${emblemText} badge in the upper-left safe zone.
+TYPOGRAPHY: Bold 3D metallic esports headline at the bottom reading "${headlineText}" with subtitle "${cleanSubtext}".
+${safeZoneRule}`;
   }
 
   if (niche === 'gaming') {
     const headlineText = safeRetry ? 'LEVEL UP YOUR GAME' : cleanHeadline.toUpperCase();
-    return `Design an ULTRA-VIP, AAA Esports & Gaming Social Media Poster about: ${cleanScene}.
-VISUALS: Ultra-detailed stylized 3D pro gaming characters and epic cinematic gaming environment matching the topic, vibrant neon cyan, electric gold, and obsidian dark contrast, dramatic volumetric lighting, glowing HUD energy particles, championship esports aesthetic.
+    return `Design a VIP esports and gaming social media poster for: ${cleanScene}.
+VISUAL DIRECTION: Stylized 3D pro gamers and high-energy gaming scene with neon cyan, gold, and deep obsidian contrast, dramatic rim light, and clean composition.
 ${brandBlock}
-TYPOGRAPHY: Bold 3D esports poster typography cleanly integrated at the bottom reading exactly: "${headlineText}" with crisp subtitle: "${cleanSubtext}".
-STYLE: Official AAA video game promotional poster, Unreal Engine 5 hyper-detailed render, breathtaking VIP lighting. ${safeZoneRule}`;
+TYPOGRAPHY: Bold esports poster headline reading "${headlineText}" with subtitle "${cleanSubtext}".
+${safeZoneRule}`;
   }
 
   if (niche === 'creator') {
-    return `Design an ULTRA-VIP, High-CTR YouTube Automation & AI Creator Agency Poster.
-SCENE: ${cleanScene}. Cinematic dark obsidian & brushed gold luxury creator studio aesthetic, sleek futuristic 3D glowing play button / viral analytics wave / AI holographic workspace visuals, dramatic rim lighting and cinema depth of field.
+    return `Design a VIP YouTube automation and AI creator studio poster for: ${cleanScene}.
+VISUAL DIRECTION: Dark obsidian and brushed gold creator studio aesthetic, sleek 3D play/analytics/AI visual elements, crisp rim lighting, and clean negative space.
 ${brandBlock}
-TYPOGRAPHY: Bold, punchy creator-authority headline cleanly integrated reading exactly: "${cleanHeadline.toUpperCase()}" with a sleek accent glow and crisp supporting line: "${cleanSubtext}".
-STYLE: Elite tech & creator brand campaign poster, 8K cinema lighting, Behance award-winning aesthetic. ${safeZoneRule}`;
+TYPOGRAPHY: Bold high-contrast headline reading "${cleanHeadline.toUpperCase()}" with subtitle "${cleanSubtext}".
+${safeZoneRule}`;
   }
 
   if (niche === 'education') {
-    return `Design an ULTRA-VIP, Modern Editorial & Educational Magazine Cover Social Media Poster.
-SCENE: ${cleanScene}. Breathtaking crisp studio/editorial photography or refined 3D visual metaphor representing the topic, rich depth of field, clean modern aesthetic with refined color grading.
+    return `Design a VIP modern editorial educational poster for: ${cleanScene}.
+VISUAL DIRECTION: Crisp studio photography or refined 3D visual metaphor, balanced composition, clean color grading, and high legibility.
 ${brandBlock}
-TYPOGRAPHY: Bold, razor-sharp editorial headline cleanly integrated reading exactly: "${cleanHeadline.toUpperCase()}" with clean subtitle: "${cleanSubtext}".
-STYLE: High-end Harvard Business Review / modern luxury magazine poster design, clean hierarchy, zero clutter. ${safeZoneRule}`;
+TYPOGRAPHY: Bold editorial headline reading "${cleanHeadline.toUpperCase()}" with subtitle "${cleanSubtext}".
+${safeZoneRule}`;
   }
 
-  return `Design an ULTRA-VIP, Viral Magazine-Grade Social Media Poster.
-SCENE: ${cleanScene}. Breathtaking, hyper-realistic 8K editorial photography of the main subject with dramatic cinematic lighting, expressive emotion, vivid natural color grading, shallow depth of field.
+  return `Design a VIP editorial social media poster for: ${cleanScene}.
+VISUAL DIRECTION: High-contrast editorial photography or studio visual with rich depth and clean lighting.
 ${brandBlock}
-TYPOGRAPHY: Clean, bold modern magazine-style headline seamlessly integrated with a subtle cinematic backdrop reading exactly: "${cleanHeadline.toUpperCase()}" and crisp subtitle: "${cleanSubtext}".
-STYLE: National Geographic / award-winning viral editorial poster quality, ultra-sharp and scroll-stopping. ${safeZoneRule}`;
+TYPOGRAPHY: Bold modern headline reading "${cleanHeadline.toUpperCase()}" with subtitle "${cleanSubtext}".
+${safeZoneRule}`;
 }
 
 async function discoverBestImageModels(apiKey: string): Promise<string[]> {
   const fallbackModels = [
     'gemini-3.1-flash-image',
-    'gemini-3.1-flash-image-preview',
     'gemini-3.1-flash-lite-image',
+    'gemini-3.1-flash-image-preview',
   ];
 
   const controller = new AbortController();
@@ -220,10 +199,11 @@ async function discoverBestImageModels(apiKey: string): Promise<string[]> {
 
     const score = (name: string): number => {
       let s = 0;
-      if (/nano-banana-3|pro-image/i.test(name)) s += 100;
-      else if (/nano-banana/i.test(name)) s += 80;
-      else if (/flash-image/i.test(name) && !/lite/i.test(name)) s += 60;
-      else if (/lite/i.test(name)) s += 20;
+      if (/flash-image/i.test(name) && !/lite/i.test(name)) s += 100;
+      else if (/flash-lite-image/i.test(name)) s += 90;
+      else if (/flash.*image/i.test(name)) s += 80;
+      else if (/nano-banana/i.test(name)) s += 40;
+      else if (/pro-image/i.test(name)) s += 20;
       if (!/preview/i.test(name)) s += 10;
       return s;
     };
@@ -233,8 +213,8 @@ async function discoverBestImageModels(apiKey: string): Promise<string[]> {
       return diff !== 0 ? diff : b.localeCompare(a);
     });
 
-    console.log('VIP Poster image models priority:', sorted.slice(0, 3));
-    return sorted.slice(0, 3);
+    console.log('VIP Poster image models priority:', sorted.slice(0, 5));
+    return sorted.slice(0, 5);
   } catch {
     return fallbackModels;
   } finally {
@@ -263,7 +243,7 @@ async function callGeminiImageModel(
       body: JSON.stringify({
         contents: [{ role: 'user', parts: [{ text: prompt }] }],
         generationConfig: {
-          responseModalities: ['TEXT', 'IMAGE'],
+          responseModalities: ['IMAGE'],
         },
         safetySettings: [
           { category: 'HARM_CATEGORY_HARASSMENT', threshold: 'BLOCK_ONLY_HIGH' },
@@ -462,8 +442,8 @@ function buildEmergencyFallback(
 }
 
 /**
- * Generates a full VIP, real agency-level AI poster with the user's dynamic company/brand name
- * baked natively into the design (logo emblem, typography, commercial visuals & footer).
+ * Generates a full VIP, niche-adaptive AI poster with dynamic brand identity
+ * and a 6% corner crop for watermark safety.
  */
 export async function renderWatermarkFreePostPng(input: RenderPostInput): Promise<Buffer> {
   const { brandName, cleanScene } = parseBrandAndScene(input.visualPrompt || '');
